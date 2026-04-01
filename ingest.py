@@ -34,8 +34,7 @@ def ingest():
 
     for i, chunk in enumerate(chunks):
         vector = embed(chunk)
-        print(vector)
-        collection.add(
+        collection.upsert(
             documents=[chunk],
             embeddings=[vector],
             ids=[f"chunk_{i}"]
