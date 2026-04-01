@@ -30,24 +30,71 @@ def retrieve(query, top_k=3):
     print(results)
     return results["documents"][0]
 
+# Use LLM to generate multiple queries for better recall, then aggregate results from vector DB
+def retrieve_multi(query, top_k=3):
+    query = rewrite_query(query)
+    queries = generate_queries(query)
+
+    all_docs = []
+
+    for q in queries:
+        emb = embed(q)
+        results = collection.query(
+            query_embeddings=[emb],
+            n_results=top_k
+        )
+        all_docs.extend(results["documents"][0])
+
+    return list(set(all_docs))
+
+def rerank(query, docs):
+    model = genai.GenerativeModel("models/gemini-2.5-flash")
+    scored = []
+
+    for doc in docs:
+        prompt = f"""
+        You are a helpful AI assistant.
+
+        Rate the relevance of the document to the query from 1 to 10.
+
+        Query:
+        {query}
+
+        Document:
+        {doc}
+
+        Score:
+        """
+        response = model.generate_content(prompt)
+        try:
+            score = float(response.text.strip())
+        except:
+            score = 0
+        scored.append((doc, score))
+    
+    scored.sort(key=lambda x: x[1], reverse=True)
+    return [doc for doc, _ in scored[:3]]
 
 # ===== Generate Answer =====
 def generate_answer(query, context_chunks):
     context = "\n\n".join(context_chunks)
 
     prompt = f"""
-You are a helpful assistant.
+    You are a helpful AI assistant.
 
-Answer the question based ONLY on the context below.
+    Use ONLY the provided context to answer the question.
 
-Context:
-{context}
+    If the answer is not in the context, say:
+    "I don't know based on the provided information."
 
-Question:
-{query}
+    Context:
+    {context}
 
-Answer:
-"""
+    Question:
+    {query}
+
+    Answer:
+    """
 
     model = genai.GenerativeModel("models/gemini-2.5-flash")
 
@@ -55,6 +102,40 @@ Answer:
 
     return response.text
 
+# use LLM to perform query rewrite
+def rewrite_query(query):
+    model = genai.GenerativeModel("models/gemini-2.5-flash")
+
+    prompt = f""""
+        Rewrite the user query to improve semantic search recall.
+        Be concise and include relevant keywords.
+
+        Origianl query:
+        {query}
+
+        Rewriten query:
+    """
+
+    response = model.generate_content(prompt)
+    return response.text.strip()
+
+# Use LLM to generate 3 queries for retrieval
+def generate_queries(query):
+    model = genai.GenerativeModel("models/gemini-2.5-flash")
+    
+    prompt = f""""
+        Generate 3 different variations of the query to improve retrieval.
+        Be concise and include relevant keywords.
+
+        Origianl query:
+        {query}
+
+        Variations:
+    """
+    response = model.generate_content(prompt)
+    queries = response.text.strip().split("\n")
+    print("Multi query retrieval " + queries)
+    return [q.strip("- ") for q in queries if q]
 
 # ===== Main =====
 if __name__ == "__main__":
@@ -64,12 +145,11 @@ if __name__ == "__main__":
         if query.lower() == "exit":
             break
 
-        chunks = retrieve(query)
+        docs = retrieve_multi(query, top_k=3)
+        docs = rerank(query, docs)
         print("\n[Retrieved Context]")
-        for c in chunks:
-            print("-", c)
 
-        answer = generate_answer(query, chunks)
+        answer = generate_answer(query, docs)
 
         print("\n[Answer]")
         print(answer)
