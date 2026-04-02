@@ -32,7 +32,7 @@ def retrieve(query, top_k=3):
 
 # Use LLM to generate multiple queries for better recall, then aggregate results from vector DB
 def retrieve_multi(query, top_k=3):
-    query = rewrite_query(query)
+    # rewriten_query = rewrite_query(query)
     queries = generate_queries(query)
 
     all_docs = []
@@ -45,6 +45,7 @@ def retrieve_multi(query, top_k=3):
         )
         all_docs.extend(results["documents"][0])
 
+    # print("Aggregated docs: " + str(all_docs))
     return list(set(all_docs))
 
 def rerank(query, docs):
@@ -66,6 +67,7 @@ def rerank(query, docs):
         Score:
         """
         response = model.generate_content(prompt)
+        print(f"Reranking doc: {doc[:30]}... Score: {response.text.strip()}")
         try:
             score = float(response.text.strip())
         except:
@@ -106,14 +108,14 @@ def generate_answer(query, context_chunks):
 def rewrite_query(query):
     model = genai.GenerativeModel("models/gemini-2.5-flash")
 
-    prompt = f""""
+    prompt = f"""
         Rewrite the user query to improve semantic search recall.
         Be concise and include relevant keywords.
 
-        Origianl query:
+        Original query:
         {query}
 
-        Rewriten query:
+        Rewritten query:
     """
 
     response = model.generate_content(prompt)
@@ -123,7 +125,7 @@ def rewrite_query(query):
 def generate_queries(query):
     model = genai.GenerativeModel("models/gemini-2.5-flash")
     
-    prompt = f""""
+    prompt = f"""
         Generate 3 different variations of the query to improve retrieval.
         Be concise and include relevant keywords.
 
@@ -134,7 +136,7 @@ def generate_queries(query):
     """
     response = model.generate_content(prompt)
     queries = response.text.strip().split("\n")
-    print("Multi query retrieval " + queries)
+    print("Multi query retrieval " + str(queries))
     return [q.strip("- ") for q in queries if q]
 
 # ===== Main =====
@@ -147,7 +149,6 @@ if __name__ == "__main__":
 
         docs = retrieve_multi(query, top_k=3)
         docs = rerank(query, docs)
-        print("\n[Retrieved Context]")
 
         answer = generate_answer(query, docs)
 
